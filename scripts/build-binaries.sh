@@ -126,7 +126,7 @@ PY
     if [ -n "${SPEC_PATH:-}" ] && [ -f "${SPEC_PATH}" ]; then
       echo "[i] Using spec: ${SPEC_PATH}";
       export APP_ROOT=/tmp/src;
-      python3 -m PyInstaller --clean "${SPEC_PATH}" --distpath /tmp/dist --workpath /tmp/build --specpath /tmp;
+      python3 -m PyInstaller --clean "${SPEC_PATH}" --distpath /tmp/dist --workpath /tmp/build;
     elif [ -n "${APP_ENTRY:-}" ] && [ -f "${APP_ENTRY}" ]; then
       outname="${APP_NAME:-app}";
       echo "[i] Building onefile from entry: ${APP_ENTRY} (name=${outname})";
