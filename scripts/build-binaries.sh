@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build self-contained Python binaries for Debian 8 (Jessie) using a Docker builder.
+# Build Python binaries for Debian 8 with a modern stack (OpenSSL 3.3 LTS + Python 3.12)
 # Binaries built on Jessie (glibc 2.19) run on anything newer, incl. Ubuntu 18.04+.
-# - Builds and tags the builder image (moving + stamped tags)
+# - Outputs directly to dist/ with date-stamped filenames (<name>-YYYYMMDD)
 # - Supports wheel caching (.wheels/) for speed
 # - Sets TZ=UTC and SOURCE_DATE_EPOCH for reproducibility
 # - Performs an ldd audit on produced binaries
@@ -11,8 +11,9 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")"/.. && pwd)"
 out_root="${repo_root}/dist"
 wheel_root="${repo_root}/.wheels"
-image_name="${IMAGE_NAME:-pyinstaller-jessie}"
+image_name="${IMAGE_NAME:-pyinstaller-modern}"
 stamp="${STAMP:-$(date -u +%Y%m%d-%H%M)}" # UTC
+date_stamp="${stamp%-*}" # Extract date part (YYYYMMDD)
 
 # Convert STAMP to epoch for SOURCE_DATE_EPOCH; fallback to now if parsing fails
 sde_now=$(date -u +%s)
@@ -30,14 +31,15 @@ usage() {
   cat <<EOF
 Usage: $0 [options]
 
-Builds binaries for Debian 8 (glibc 2.19). Output lands in dist/.
+Builds binaries for Debian 8 (glibc 2.19) with OpenSSL 3.3 LTS + Python 3.12.
+Output: dist/<binary>-YYYYMMDD
 
 Options:
   --spec PATH                PyInstaller spec file to use
   --entry PATH               Entry script when no spec provided
   --name NAME                Application name (default: ${app_name})
   --image NAME               Docker image name (default: ${image_name})
-  --stamp YYYYMMDD-HHMM      UTC stamp for image tags (default: ${stamp})
+  --stamp YYYYMMDD-HHMM      UTC stamp for image tags and filename (default: ${stamp})
   -h | --help                Show this help
 
 Env:
@@ -70,9 +72,9 @@ proxy_args=( )
 [[ -n "${HTTPS_PROXY:-}" ]] && proxy_args+=( --build-arg "HTTPS_PROXY=${HTTPS_PROXY}" )
 [[ -n "${NO_PROXY:-}" ]] && proxy_args+=( --build-arg "NO_PROXY=${NO_PROXY}" )
 
-echo "[+] Building Docker builder image..."
+echo "[+] Building Docker image (OpenSSL 3.3 LTS + Python 3.12)..."
 docker build "${proxy_args[@]}" \
-  -f "${repo_root}/docker/Dockerfile.debian8" \
+  -f "${repo_root}/docker/Dockerfile.debian8-modern" \
   -t "${image_name}:latest" \
   -t "${image_name}:${stamp}" \
   "${repo_root}"
@@ -86,6 +88,7 @@ run_envs=( -e HOME=/tmp -e TZ=UTC -e SOURCE_DATE_EPOCH="${sde}" -e PYTHONHASHSEE
 [[ -n "${spec_file}" ]] && run_envs+=( -e "SPEC_PATH=${spec_file}" )
 [[ -n "${app_entry}" ]] && run_envs+=( -e "APP_ENTRY=${app_entry}" )
 [[ -n "${app_name}" ]] && run_envs+=( -e "APP_NAME=${app_name}" )
+run_envs+=( -e "DATE_STAMP=${date_stamp}" )
 
 echo "[+] Building binary..."
 docker run --rm \
@@ -122,6 +125,7 @@ PY
     mkdir -p /tmp/dist /tmp/build;
     if [ -n "${SPEC_PATH:-}" ] && [ -f "${SPEC_PATH}" ]; then
       echo "[i] Using spec: ${SPEC_PATH}";
+      export APP_ROOT=/tmp/src;
       python3 -m PyInstaller --clean "${SPEC_PATH}" --distpath /tmp/dist --workpath /tmp/build --specpath /tmp;
     elif [ -n "${APP_ENTRY:-}" ] && [ -f "${APP_ENTRY}" ]; then
       outname="${APP_NAME:-app}";
@@ -136,13 +140,14 @@ PY
     for f in /tmp/dist/*; do
       if [ -f "$f" ]; then
         bn=$(basename "$f");
-        cp -f "$f" "/out/$bn";
-        chmod +x "/out/$bn" || true;
-        file "/out/$bn" || true;
-        if file -b "/out/$bn" | grep -q "ELF"; then
-          echo "[i] ldd audit for /out/$bn:";
-          if ldd "/out/$bn" | tee /tmp/ldd.txt | grep -q "not found"; then
-            echo "[!] ldd audit failed: unresolved libraries in $bn" >&2; exit 17;
+        new_name="${bn}-${DATE_STAMP}";
+        cp -f "$f" "/out/$new_name";
+        chmod +x "/out/$new_name" || true;
+        file "/out/$new_name" || true;
+        if file -b "/out/$new_name" | grep -q "ELF"; then
+          echo "[i] ldd audit for /out/$new_name:";
+          if ldd "/out/$new_name" | tee /tmp/ldd.txt | grep -q "not found"; then
+            echo "[!] ldd audit failed: unresolved libraries in $new_name" >&2; exit 17;
           fi;
         fi;
         copied=$((copied+1));

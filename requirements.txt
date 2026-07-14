@@ -1,2 +1,3 @@
-# Add your runtime dependencies here, e.g.:
-# requests==2.31.0
+# Runtime dependencies for the sample apps. urllib3 2.x proves the
+# OpenSSL 3.x stack works (it refuses to run on OpenSSL < 1.1.1).
+urllib3>=2.2.0

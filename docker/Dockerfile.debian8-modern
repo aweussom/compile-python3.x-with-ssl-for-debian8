@@ -1,0 +1,128 @@
+# Dockerfile for building Python binaries on Debian 8 (Jessie) with modern stack
+# Target: glibc 2.19 compatibility with OpenSSL 3.x LTS and Python 3.12
+# Purpose: multi-year support window with urllib3 2.x compatibility
+#
+# Stack versions:
+# - Base: Debian 8 (Jessie) - glibc 2.19
+# - OpenSSL: 3.3.2 LTS (current) → 3.5.x LTS (planned upgrade)
+# - Python: 3.12.7 (supported until Oct 2028)
+# - PyInstaller: 6.11.1
+#
+# OpenSSL upgrade strategy: see UPGRADE.md
+#
+# Build time: ~20-35 minutes (first build), ~2-5 minutes (cached)
+# Note: PGO optimizations disabled for Debian 8 compatibility
+# Output binary compatibility: glibc 2.19+ (Debian 8+, Ubuntu 14.04+, CentOS 7+)
+
+FROM debian:jessie
+
+# Version configuration - update these for upgrades
+ARG OPENSSL_VERSION=3.3.2
+ARG OPENSSL_SHA256=2e8a40b01979afe8be0bbfb3de5dc1c6709fedb46d6c89c10da114ab5fc3d281
+ARG PYTHON_VERSION=3.12.7
+ARG PYTHON_SHA256=73ac8fe780227bf371add8373c3079f42a0dc62deff8d612cd15a618082ab623
+ARG PYINSTALLER_VERSION=6.11.1
+
+# Proxy support (optional)
+ARG HTTP_PROXY
+ARG HTTPS_PROXY
+ARG NO_PROXY
+ENV http_proxy=${HTTP_PROXY} https_proxy=${HTTPS_PROXY} no_proxy=${NO_PROXY}
+
+# Setup archived Debian 8 repositories (EOL distro)
+RUN printf 'deb [trusted=yes] http://archive.debian.org/debian/ jessie main contrib non-free\n' > /etc/apt/sources.list \
+ && printf 'deb [trusted=yes] http://archive.debian.org/debian-security/ jessie/updates main non-free contrib\n' >> /etc/apt/sources.list \
+ && printf 'deb [trusted=yes] http://archive.debian.org/debian jessie-backports main\n' >> /etc/apt/sources.list \
+ && printf 'Acquire::Check-Valid-Until "false";\n' > /etc/apt/apt.conf.d/99no-check-valid \
+ && apt-get -o Acquire::Check-Valid-Until=false update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    build-essential \
+    cmake \
+    pkg-config \
+    ca-certificates \
+    curl \
+    wget \
+    xz-utils \
+    perl \
+    git \
+    libffi-dev \
+    zlib1g-dev \
+    libbz2-dev \
+    libreadline-dev \
+    libsqlite3-dev \
+    libncurses5-dev \
+    libgdbm-dev \
+    liblzma-dev \
+    tk-dev \
+    uuid-dev \
+    libgtk2.0-dev \
+    libavcodec-dev \
+    libavformat-dev \
+    libswscale-dev \
+    libxext6 \
+    libxrender-dev \
+    libsm6 \
+    libgl1-mesa-glx \
+    libglib2.0-0 \
+    file \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /tmp
+
+# Build OpenSSL 3.x LTS from source
+# To upgrade: update OPENSSL_VERSION and OPENSSL_SHA256, rebuild with --no-cache
+RUN wget -q https://www.openssl.org/source/openssl-${OPENSSL_VERSION}.tar.gz -O /tmp/openssl.tgz \
+ && echo "${OPENSSL_SHA256}  /tmp/openssl.tgz" | sha256sum -c - \
+ && tar -xf /tmp/openssl.tgz \
+ && cd openssl-${OPENSSL_VERSION} \
+ && ./config --prefix=/usr/local/ssl3 --openssldir=/usr/local/ssl3 shared zlib \
+ && make -j"$(nproc)" \
+ && make install \
+ && echo "/usr/local/ssl3/lib64" > /etc/ld.so.conf.d/openssl-${OPENSSL_VERSION}.conf \
+ && ldconfig \
+ && cd / && rm -rf /tmp/openssl-${OPENSSL_VERSION} /tmp/openssl.tgz
+
+# Verify OpenSSL installation
+RUN /usr/local/ssl3/bin/openssl version
+
+# Set library path for Python build
+ENV LD_LIBRARY_PATH=/usr/local/ssl3/lib64
+
+# Build Python 3.12 from source, linked against OpenSSL 3.x
+# Note: PGO disabled due to Debian 8 compatibility issues
+RUN wget -q https://www.python.org/ftp/python/${PYTHON_VERSION}/Python-${PYTHON_VERSION}.tgz \
+ && echo "${PYTHON_SHA256}  Python-${PYTHON_VERSION}.tgz" | sha256sum -c - \
+ && tar -xf Python-${PYTHON_VERSION}.tgz \
+ && cd Python-${PYTHON_VERSION} \
+ && LDFLAGS="-Wl,-rpath,/usr/local/ssl3/lib64 -L/usr/local/ssl3/lib64 -Wl,-rpath,/usr/local/python-${PYTHON_VERSION}/lib" \
+    CPPFLAGS="-I/usr/local/ssl3/include" \
+    ./configure \
+      --prefix=/usr/local/python-${PYTHON_VERSION} \
+      --enable-shared \
+      --with-ensurepip=install \
+      --with-ssl-default-suites=openssl \
+      --with-openssl=/usr/local/ssl3 \
+ && make -j"$(nproc)" \
+ && make install \
+ && ln -sf /usr/local/python-${PYTHON_VERSION}/bin/python3 /usr/local/bin/python3 \
+ && ln -sf /usr/local/python-${PYTHON_VERSION}/bin/pip3 /usr/local/bin/pip3 \
+ && echo "/usr/local/python-${PYTHON_VERSION}/lib" > /etc/ld.so.conf.d/python-${PYTHON_VERSION}.conf \
+ && ldconfig \
+ && cd / && rm -rf /tmp/Python-${PYTHON_VERSION} /tmp/Python-${PYTHON_VERSION}.tgz
+
+# Verify Python installation and OpenSSL linkage
+RUN python3 -c "import ssl, sys; print(f'Python {sys.version}'); print(f'OpenSSL {ssl.OPENSSL_VERSION}')" \
+ && python3 -c "import ssl; assert ssl.OPENSSL_VERSION.startswith('OpenSSL 3.'), 'OpenSSL 3.x required'"
+
+# Upgrade pip and install PyInstaller
+RUN python3 -m ensurepip --upgrade \
+ && python3 -m pip install --no-cache-dir --upgrade pip setuptools wheel \
+ && python3 -m pip install --no-cache-dir pyinstaller==${PYINSTALLER_VERSION}
+
+# Verify PyInstaller
+RUN python3 -m PyInstaller --version
+
+WORKDIR /work
+ENV PYTHONDONTWRITEBYTECODE=1 HOME=/tmp
+
+CMD ["/bin/bash"]

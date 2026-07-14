@@ -1,128 +1,126 @@
-# Compile Python to standalone Linux binaries (PyInstaller + Docker)
+# Compile Python to standalone Linux binaries — modern stack
 
-Build self-contained Linux binaries from Python scripts inside Docker, targeting Debian 8 (Jessie). No local Python toolchain required. Because the binaries are built against glibc 2.19, they run unchanged on anything newer — Debian 8+, Ubuntu 14.04+, Ubuntu 18.04+, CentOS/RHEL 7+.
+Build self-contained Linux binaries from Python scripts targeting **Debian 8 (Jessie)** with a **modern, long-term supported stack**:
 
-Created to solve OpenSSL compatibility issues when running modern Python tools on legacy Debian 8 infrastructure: the builder image rebuilds OpenSSL 1.0.2u and compiles Python 3.8.x against it to restore working SSL on the EOL base.
+- **Base**: Debian 8 (glibc 2.19) - maximum backward compatibility
+- **OpenSSL**: 3.3 LTS (April 2024 - April 2027), with a planned upgrade path to 3.5 LTS
+- **Python**: 3.12.7 (Oct 2024 - Oct 2028)
+- **PyInstaller**: 6.11.1
+- **urllib3**: 2.x fully supported
 
-## What's inside
-- `docker/Dockerfile.debian8` – reproducible builder image (OpenSSL 1.0.2u + Python 3.8.18 + PyInstaller 5.13.2).
-- `scripts/build-binaries.sh` – build entrypoint: builds the image, runs PyInstaller in an isolated container with wheel caching, reproducibility envs, and an ldd audit; writes binaries to `dist/`.
-- `pyinstaller/example.spec` – example spec showing hidden imports, data bundling (templates/static, Pillow/ImageIO), and OpenCV lib collection.
-- `pyinstaller/cv2_runtime_hook.py` – runtime hook for OpenCV bundles.
-- `app.py` – tiny sample entrypoint; replace with your own application.
-- `hello.py` – even smaller smoke-test script to prove the toolchain works.
-- `requirements.txt` – where you pin dependencies for the build.
-- `requirements-template.txt` – dependency template with the critical urllib3/OpenSSL pinning pre-filled.
-- `package-debs.sh` – optional step to wrap the built binary into a .deb with a date-based version.
-- `save_git_info.sh` – optional helper to generate `git_info.py` from your current Git state.
-- `RUNBOOK.md` – operational notes: glibc floor, TLS caveats, runtime libs, troubleshooting.
-- `PYTHON-FLASK-COMPILATION-HOWTO.md` – how to compile a more complicated (Flask) app for distribution.
+This is the `modern-stack` branch. The `main` branch carries the legacy stack (OpenSSL 1.0.2u + Python 3.8), which is simpler and battle-tested but locks you to urllib3 < 2.0 and EOL components.
+
+## Why this branch?
+
+It solves a specific problem: **running modern Python applications on old systems while maintaining security support**.
+
+- **Target systems**: legacy Debian 8 machines (glibc 2.19) that cannot be OS-upgraded
+- **Modern libraries need**: urllib3 2.x (requires OpenSSL 1.1.1+)
+- **Security requirement**: an actively maintained OpenSSL with TLS updates
+
+The trick: build on a Debian 8 base (so binaries stay glibc 2.19 compatible) but compile OpenSSL 3.3 LTS and Python 3.12 from source. Modern libraries then work on ancient systems, and both components keep receiving upstream security patches for years.
 
 ## Quick start
+
 ```bash
 ./scripts/build-binaries.sh --entry hello.py --name hello
-# dist/hello now contains a self-contained binary
-./dist/hello
-
-# or the slightly bigger demo app:
-./scripts/build-binaries.sh --entry app.py --name app
-./dist/app --help
+# Output: dist/hello-YYYYMMDD (date-stamped binary)
+./dist/hello-*
 ```
 
-## Options
-- `--entry FILE` – Python entrypoint to compile (onefile mode).
-- `--name NAME` – output binary name (default: `app`).
-- `--spec FILE` – use a PyInstaller spec file instead (recommended for real apps).
-- `--image NAME` – Docker image name (default: `pyinstaller-jessie`).
-- `--stamp YYYYMMDD-HHMM` – UTC stamp for image tags (default: now).
+The test app prints Python 3.12.x, OpenSSL 3.3.x, urllib3 2.x support, and glibc compatibility info.
 
-Environment overrides: `IMAGE_NAME`, `STAMP`, `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`.
+Deploy to any Linux with glibc ≥ 2.19: Debian 8+, Ubuntu 14.04+ (so also 18.04+), CentOS/RHEL 7+.
 
-## Recommended: use a PyInstaller .spec file
-Entry mode works for simple scripts; use a `.spec` file for real apps to control:
-- Hidden imports (numpy, PIL internals, flask, jinja2, etc.)
-- Bundled data (`templates/`, `static/`, plugin folders)
-- Runtime hooks (e.g., OpenCV) and binary inclusion
-- Output name
+## Using in your project
 
-Place specs under `pyinstaller/` and build with:
+1. Copy this template into your project (or just `docker/`, `scripts/`, and `save_git_info.sh`).
+2. Copy `requirements-template.txt` to `requirements.txt` and uncomment the packages you need. Key change from the legacy stack: **urllib3 2.x now works, no pinning needed**.
+3. Copy `pyinstaller/example.spec` to `pyinstaller/myapp.spec` and point it at your entry script; add hidden imports and data files as needed.
+4. Build:
 ```bash
-./scripts/build-binaries.sh --spec pyinstaller/mytool.spec
-```
-See `pyinstaller/example.spec` for a full-featured starting point.
+# Spec mode (recommended)
+./scripts/build-binaries.sh --spec pyinstaller/myapp.spec
 
-### What is a runtime hook?
-A PyInstaller runtime hook is a small Python file executed before your app's entry point inside the frozen binary. Use it to adjust `sys.path`, set environment variables, or pre-import modules so PyInstaller includes the right plugins/backends. Example: `pyinstaller/cv2_runtime_hook.py` ensures `cv2` is imported from the bundled files, not host site-packages. Include it in a spec via `runtime_hooks=['pyinstaller/cv2_runtime_hook.py']`.
+# Simple entry mode
+./scripts/build-binaries.sh --entry myapp.py --name myapp
 
-## urllib3 / OpenSSL compatibility
-**CRITICAL** if your application uses `requests` or any HTTP client library:
-- urllib3 2.0+ requires OpenSSL 1.1.1 or newer.
-- This stack has OpenSSL 1.0.2u (the newest that fits the Jessie/glibc 2.19 target).
-- **Without proper pinning, your build will succeed but fail at runtime with SSL errors.**
+# Fixed stamp (reproducible builds)
+STAMP=20260315-1200 ./scripts/build-binaries.sh --spec pyinstaller/myapp.spec
 
-Use the provided `requirements-template.txt`, which pins:
-```
-requests==2.31.0
-urllib3<2.0,>=1.26.5
-```
-See `RUNBOOK.md` for the detailed explanation.
-
-## Full flow (opinionated)
-1) Write code: put your entry script in the repo (e.g., `app.py`).
-2) Pin dependencies: copy `requirements-template.txt` to `requirements.txt` and uncomment what you need — keep the urllib3 pinning.
-3) (Optional) Embed git metadata: the build runs `./save_git_info.sh` automatically to generate `git_info.py` so your binary knows its Git describe/branch/commit.
-4) Build the binary: `./scripts/build-binaries.sh --entry app.py --name app` (or `--spec pyinstaller/app.spec`). The default version stamp is UTC `YYYYMMDD-HHMM`.
-5) Package as .deb (optional): `./package-debs.sh --binary dist/app --name my-app` to get `release/<STAMP>/my-app_<STAMP>_<ARCH>.deb`.
-
-## How it works
-1) `docker/Dockerfile.debian8` uses Debian Jessie for broad glibc compatibility, rebuilds OpenSSL 1.0.2u, then compiles Python 3.8.x against it to restore working SSL, and finally installs PyInstaller.
-2) `scripts/build-binaries.sh` builds the image (moving `latest` tag + stamped tag), mounts your source tree read-only, and copies it to a temporary workspace inside the container.
-3) If `requirements.txt` is present, wheels are pre-built into the host-mounted `.wheels/` cache and installs prefer that cache — repeat builds are much faster and work air-gapped once warmed.
-4) PyInstaller runs with `--distpath /tmp/dist` and `--workpath /tmp/build` to keep host directories clean; containers run as your host UID:GID so `dist/` artifacts are owned by you.
-5) Shared-library wheels (e.g., `opencv_python`) often bundle `.libs/` folders; the script auto-detects these and adds them to `LD_LIBRARY_PATH` so PyInstaller can find the native artifacts.
-6) Finished binaries are copied back to `dist/` on the host and audited with `ldd` — the build fails if any dependency is unresolved.
-
-## Validation & reproducibility
-The build script enforces a few guardrails:
-- ldd audit: fails the build if any dependency is unresolved.
-- Reproducibility: builds export `TZ=UTC` and set `SOURCE_DATE_EPOCH` (derived from `STAMP`). Pass a fixed `STAMP` to stabilize timestamps.
-- Determinism: sets `PYTHONHASHSEED=0` inside the container.
-- Wheel caching: host cache `.wheels/` is mounted to `/wheels` to speed repeated builds.
-
-Manual checks:
-```bash
-file dist/*
-ldd dist/* | grep "not found" || echo OK
-./dist/app --help
-```
-
-## Smoke test (optional)
-```bash
-./smoke-test.sh
-```
-This rebuilds the image if needed, builds the `hello.py` binary, runs it to confirm output, and checks that SSL works inside the builder (`import ssl` shows the OpenSSL version).
-
-## Proxies & CI
-Docker builds accept `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` as build args, and the run phase inherits the same envs for pip:
-```bash
+# Behind a proxy
 HTTP_PROXY=http://proxy:3128 HTTPS_PROXY=http://proxy:3128 \
-  ./scripts/build-binaries.sh --entry app.py --name app
+  ./scripts/build-binaries.sh --spec pyinstaller/myapp.spec
 ```
 
-## Versioning philosophy
-- Default versioning uses a build-date stamp: `STAMP` defaults to UTC `YYYYMMDD-HHMM` and is used for image tags and .deb versions. For operations, a build timestamp is clearer than semantic versions (e.g., `1.0.1b`).
-- If you want Git-derived versions, `save_git_info.sh` writes `git_info.py` with `__version__`, `__branch__`, `__commit__`, plus metadata for provenance: `__build_source__` (local | github) and `__version_source__` (timestamp | tag | branch | api). Environment overrides are `BUILD_SOURCE` and `VERSION_SOURCE`.
+## Key features
 
-## Limitations and compatibility
-- Base image is Debian Jessie to hit an old glibc target (2.19). If you only care about newer distros, swap the base image and bump Python/OpenSSL accordingly — or see the `modern-stack` branch, which builds OpenSSL 3.x + Python 3.12 on the same Jessie base.
-- Network is required the first time to download OpenSSL/Python sources (openssl.org now redirects to GitHub releases; wget follows the redirect).
-- PyInstaller is pinned to 5.13.2; adjust if you need features from newer releases, but test compatibility with your target glibc.
-- Native wheels with bundled `.libs` are supported via `LD_LIBRARY_PATH` auto-detection, but custom native dependencies may require extending the Dockerfile.
+- **Date-stamped output**: binaries land in `dist/` as `<name>-YYYYMMDD` — easy versioning without conflicts, flat directory for simple deployment scripts.
+- **urllib3 2.x support**: `import requests` just works, no OpenSSL-driven pinning.
+- **Wheel caching**: first image build ~25-35 min (compiles OpenSSL + Python); afterwards Docker layers and the `.wheels/` cache bring builds down to ~2-5 min.
+- **Reproducible builds**: `TZ=UTC`, `SOURCE_DATE_EPOCH` (derived from `STAMP`), `PYTHONHASHSEED=0`.
+- **ldd audit**: build fails if the produced binary has unresolved library dependencies.
+- **Checksummed sources**: OpenSSL and Python tarballs are SHA256-verified in the Dockerfile.
+- **Easy upgrades**: stack versions are `ARG`s at the top of `docker/Dockerfile.debian8-modern`; see `UPGRADE.md` for the step-by-step OpenSSL upgrade procedure.
 
-## Why rebuild OpenSSL and Python here?
-- Jessie's packaged OpenSSL is EOL and its SSL stack is effectively broken for modern HTTPS endpoints. Rebuilding OpenSSL 1.0.2u (still compatible with old glibc) fixes TLS so dependency downloads and runtime HTTPS calls work.
-- Python is compiled from source against that OpenSSL to ensure the interpreter's ssl module is functional inside the container and in the produced binaries.
-- Python 3.8.x is used as a middle ground: Python 3.7 is the oldest still reasonably usable, but 3.8 buys a few more stdlib and packaging fixes while staying compatible with older glibc targets. If you need a different version, change `PY_VER` in the Dockerfile.
+## Differences from the legacy stack (main branch)
+
+| Feature | Legacy (main) | Modern (this branch) |
+|---------|---------------|----------------------|
+| **OpenSSL** | 1.0.2u (EOL 2019) | 3.3 LTS (EOL 2027) → 3.5 LTS |
+| **Python** | 3.8.18 (EOL 2024) | 3.12.7 (EOL 2028) |
+| **PyInstaller** | 5.13.2 | 6.11.1 |
+| **urllib3** | < 2.0 (pinned) | 2.x+ (unrestricted) |
+| **Flask** | 2.0.x max | 3.x supported |
+| **glibc floor** | 2.19 (Debian 8) | 2.19 (same) |
+| **Output** | `dist/<name>` | `dist/<name>-YYYYMMDD` |
+| **First build time** | ~15-20 min | ~25-35 min |
+
+## Migration from the legacy stack
+
+1. Update requirements.txt:
+```diff
+- requests==2.31.0
+- urllib3<2.0,>=1.26.5  # Pinned for OpenSSL 1.0.2u
++ requests>=2.32.0
++ urllib3>=2.2.0        # Works with OpenSSL 3.3
+```
+2. Update spec files for PyInstaller 6.x: the 5.x-era arguments (`block_cipher`/`cipher`, `a.zipfiles`, `win_no_prefer_redirects`, `win_private_assemblies`) were **removed** in 6.0 — see `pyinstaller/example.spec` for the 6.x shape. Use `APP_ROOT` for path resolution (the build script exports it).
+3. Validate Python 3.12 compatibility: most 3.7/3.8 code runs unchanged; check for removed modules (`distutils`, `asynchat`, `imp`) — see [What's new in 3.12](https://docs.python.org/3/whatsnew/3.12.html).
+4. Build, then test on a real target system before rolling out.
+
+## Validation
+
+```bash
+file dist/myapp-*
+ldd dist/myapp-* | grep "not found" || echo "OK"
+
+# On the target system (needs glibc >= 2.19; check with: ldd --version)
+scp dist/myapp-20260315 target-host:/tmp/ && ssh target-host '/tmp/myapp-20260315'
+```
+
+The bundled OpenSSL 3.3 ships inside the binary (`libssl.so.3`, `libcrypto.so.3`) — no OpenSSL installation needed on the target.
+
+## OpenSSL upgrade strategy
+
+- **Phase 1 (now)**: OpenSSL 3.3.2 — stable, supported until April 2027.
+- **Phase 2**: upgrade to OpenSSL 3.5.x LTS once validated on your targets — single upgrade instead of two (skip 3.4), supported into 2029+.
+- **Phase 3 (2029+)**: re-evaluate whether the Debian 8 floor is still needed; if not, move to a newer base.
+
+Upgrading is two lines in `docker/Dockerfile.debian8-modern`:
+```dockerfile
+ARG OPENSSL_VERSION=3.5.x
+ARG OPENSSL_SHA256=<checksum from openssl.org>
+```
+then rebuild with `--no-cache`. Full procedure, verification steps, and rollback: **UPGRADE.md**.
+
+## Documentation
+
+- **README.md** (this file): quick start and usage
+- **RUNBOOK.md**: operational details, troubleshooting, runtime requirements
+- **UPGRADE.md**: OpenSSL/Python upgrade procedures
+- **requirements-template.txt**: dependency template with modern versions
+- **PYTHON-FLASK-COMPILATION-HOWTO.md**: packaging a Flask app as a binary
 
 ## License
 See `LICENSE`.
