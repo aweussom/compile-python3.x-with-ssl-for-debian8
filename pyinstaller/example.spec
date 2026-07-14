@@ -110,13 +110,15 @@ for top in ('templates', 'static'):
                 extra_datas.append((os.path.join(top, rel_path), full_path, 'DATA'))
 
 
-# Resolve runtime hook path relative to this spec file
-this_dir = os.path.dirname(__file__)
+# Resolve paths relative to this spec file. PyInstaller does not define
+# __file__ inside specs; it injects the SPECPATH global (dir of the spec).
+this_dir = globals().get('SPECPATH') or os.path.join(os.getcwd(), 'pyinstaller')
+repo_root = os.path.abspath(os.path.join(this_dir, os.pardir))
 cv2_hook = os.path.join(this_dir, 'cv2_runtime_hook.py')
 runtime_hooks = [cv2_hook] if os.path.isfile(cv2_hook) else []
 
 
-a = Analysis(['hello.py'],
+a = Analysis([os.path.join(repo_root, 'hello.py')],
              pathex=[],
              binaries=[],
              datas=[],
