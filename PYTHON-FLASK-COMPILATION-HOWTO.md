@@ -15,7 +15,7 @@ Practical checklist for turning a Flask app into a single-file executable with P
 3) Run PyInstaller with `--onefile` and `--add-data` flags for templates, static assets, configs, and data files.
 4) Copy artifacts out of the container to `dist/`.
 
-Example ```bash build.sh``` is in this repo.
+Example build entrypoint: `scripts/build-binaries.sh` in this repo (use `--spec` mode for Flask apps so templates/static get bundled — see `pyinstaller/example.spec`).
 
 Example command skeleton:
 ```bash

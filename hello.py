@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Smallest possible sample to validate the PyInstaller toolchain."""
 
 

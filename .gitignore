@@ -2,19 +2,45 @@
 dist/
 build/
 
-# PyInstaller specs
-*.spec
-
 # Python caches
 __pycache__/
 *.pyc
+*.pyo
 
 # Virtualenvs
 .venv/
+venv/
+env/
 
-# Wheel cache (if used)
+# Wheel cache (used by build script)
 .wheels/
+
+# Generated metadata (from save_git_info.sh)
+git_info.py
 
 # Packaging artifacts
 pkg-build/
 release/
+*.tgz
+*.tar.gz
+
+# Test/coverage caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+
+# IDE/editor files
+.vscode/
+.idea/
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Local configs / secrets
+.env
+*.env
+
+# AI session plans
+PLAN.md

@@ -74,7 +74,7 @@ build_deb() {
   local stage="${pkg_root}/build"
   local deb_name="${name}_${stamp}_${arch}.deb"
 
-  require_file "$binary" "Run './build.sh' first to produce the binary at ${binary}"
+  require_file "$binary" "Run './scripts/build-binaries.sh --entry app.py --name app' first to produce the binary at ${binary}"
 
   rm -rf "$stage"
   mkdir -p \
