@@ -2,6 +2,9 @@
 set -euo pipefail
 
 # Build self-contained Python binaries for Debian 8 (Jessie) using a Docker builder.
+# Default builder: docker/Dockerfile.pbs (python-build-standalone 3.13 + PyInstaller 6).
+# Legacy builder:  docker/Dockerfile.debian8 (OpenSSL 1.0.2u + Python 3.8 from source),
+#                  only for sites that refuse third-party-built interpreters.
 # Binaries built on Jessie (glibc 2.19) run on anything newer, incl. Ubuntu 18.04+.
 # - Builds and tags the builder image (moving + stamped tags)
 # - Supports wheel caching (.wheels/) for speed
@@ -11,7 +14,8 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")"/.. && pwd)"
 out_root="${repo_root}/dist"
 wheel_root="${repo_root}/.wheels"
-image_name="${IMAGE_NAME:-pyinstaller-jessie}"
+image_name="${IMAGE_NAME:-pyinstaller-jessie-pbs}"
+dockerfile="${DOCKERFILE:-docker/Dockerfile.pbs}"
 stamp="${STAMP:-$(date -u +%Y%m%d-%H%M)}" # UTC
 
 # Convert STAMP to epoch for SOURCE_DATE_EPOCH; fallback to now if parsing fails
@@ -37,11 +41,13 @@ Options:
   --entry PATH               Entry script when no spec provided
   --name NAME                Application name (default: ${app_name})
   --image NAME               Docker image name (default: ${image_name})
+  --dockerfile PATH          Builder Dockerfile, relative to repo root (default: ${dockerfile})
+                             Legacy: --dockerfile docker/Dockerfile.debian8 --image pyinstaller-jessie
   --stamp YYYYMMDD-HHMM      UTC stamp for image tags (default: ${stamp})
   -h | --help                Show this help
 
 Env:
-  IMAGE_NAME, STAMP, HTTP_PROXY, HTTPS_PROXY, NO_PROXY
+  IMAGE_NAME, DOCKERFILE, STAMP, HTTP_PROXY, HTTPS_PROXY, NO_PROXY
 
 Examples:
   ./scripts/build-binaries.sh --entry hello.py --name hello
@@ -56,11 +62,23 @@ while [[ $# -gt 0 ]]; do
     --entry) app_entry="${2:-}"; shift ;;
     --name) app_name="${2:-$app_name}"; shift ;;
     --image) image_name="${2:-$image_name}"; shift ;;
+    --dockerfile) dockerfile="${2:-$dockerfile}"; shift ;;
     --stamp) stamp="${2:-$stamp}"; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "[!] Unknown option: $1" >&2; usage; exit 1 ;;
   esac; shift
 done
+
+if [[ ! -f "${repo_root}/${dockerfile}" ]]; then
+  echo "[!] Dockerfile not found: ${repo_root}/${dockerfile} (expected a path relative to the repo root)" >&2
+  exit 1
+fi
+
+# Without this check a mistyped --spec silently fell through to entry mode.
+if [[ -n "${spec_file}" && ! -f "${repo_root}/${spec_file}" ]]; then
+  echo "[!] Spec file not found: ${repo_root}/${spec_file} (expected a path relative to the repo root)" >&2
+  exit 1
+fi
 
 mkdir -p "${out_root}" "${wheel_root}"
 
@@ -70,9 +88,9 @@ proxy_args=( )
 [[ -n "${HTTPS_PROXY:-}" ]] && proxy_args+=( --build-arg "HTTPS_PROXY=${HTTPS_PROXY}" )
 [[ -n "${NO_PROXY:-}" ]] && proxy_args+=( --build-arg "NO_PROXY=${NO_PROXY}" )
 
-echo "[+] Building Docker builder image..."
+echo "[+] Building Docker builder image ${image_name} from ${dockerfile}..."
 docker build "${proxy_args[@]}" \
-  -f "${repo_root}/docker/Dockerfile.debian8" \
+  -f "${repo_root}/${dockerfile}" \
   -t "${image_name}:latest" \
   -t "${image_name}:${stamp}" \
   "${repo_root}"

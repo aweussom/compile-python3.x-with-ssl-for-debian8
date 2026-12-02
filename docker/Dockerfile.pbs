@@ -45,6 +45,10 @@ RUN printf 'deb [trusted=yes] http://archive.debian.org/debian/ jessie main cont
 
 COPY --from=fetch /opt/python /opt/python
 ENV PATH=/opt/python/bin:$PATH
+# build-binaries.sh runs `bash -lc`; Jessie's /etc/profile resets PATH and drops
+# /opt/python/bin, so put the entry points on the default PATH as well.
+RUN ln -sf /opt/python/bin/python3 /usr/local/bin/python3 \
+ && ln -sf /opt/python/bin/pip3 /usr/local/bin/pip3
 
 RUN python3 -c "import ssl,sys; print(sys.version); print(ssl.OPENSSL_VERSION)"
 

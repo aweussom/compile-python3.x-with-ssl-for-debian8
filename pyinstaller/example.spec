@@ -1,6 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
-
-block_cipher = None
+# Written for PyInstaller 6 (cipher, a.zipfiles, a.zipped_data and win_* args are gone);
+# also builds on 5.13, where those args were optional.
 
 import os
 import glob
@@ -126,9 +126,6 @@ a = Analysis([os.path.join(repo_root, 'hello.py')],
              hookspath=[],
              runtime_hooks=runtime_hooks,
              excludes=[],
-             win_no_prefer_redirects=False,
-             win_private_assemblies=False,
-             cipher=block_cipher,
              noarchive=False)
 
 # Add OpenCV-linked libs detected via ldd
@@ -137,12 +134,11 @@ a.binaries += get_opencv_libs()
 # Append extra datas collected above (dest, src, 'DATA')
 a.datas += extra_datas
 
-pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
+pyz = PYZ(a.pure)
 
 exe = EXE(pyz,
           a.scripts,
           a.binaries,
-          a.zipfiles,
           a.datas,
           [],
           name='hello',

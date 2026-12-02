@@ -20,9 +20,28 @@ step stay.
       pass ldd, and run on clean `debian:jessie` and `ubuntu:24.04` containers with
       no Python installed. Sizes: hello 12.4 MB, requests app 15.4 MB. With the
       unstripped tarball they were 38.8 / 41.8 MB.
-- [ ] Wire it into `scripts/build-binaries.sh` (still hardcodes Dockerfile.debian8),
-      `smoke-test.sh`, `example.spec` (drop 5.x-only args), and the requirements template.
+- [x] Wired in: `build-binaries.sh` defaults to `Dockerfile.pbs` / image
+      `pyinstaller-jessie-pbs`; `--dockerfile docker/Dockerfile.debian8 --image
+      pyinstaller-jessie` selects the legacy builder. `--spec` with a missing file now
+      exits 1 instead of falling through to entry mode. `example.spec` no longer uses
+      5.x-only args. [OBSERVED 2026-12-02, run from WSL]: `smoke-test.sh` passes,
+      `--spec pyinstaller/example.spec` builds and runs.
+- [ ] Not tested through `build-binaries.sh`: a non-empty `requirements.txt`. The
+      container runs as host UID, so pip falls back to a user install under
+      `HOME=/tmp`. Worked by hand as root; the non-root path is unverified.
+- [ ] The `EXTRA_LD` snippet in `build-binaries.sh` scans `site.getsitepackages()`,
+      which excludes the user site where non-root pip installs land. It has likely
+      never found anything, on either builder [INFERRED]. PyInstaller 6 hooks may make
+      it unnecessary; check with opencv-python-headless before deleting it.
+- [ ] Legacy builder not re-run with the new `example.spec`.
+- [ ] README.md, RUNBOOK.md, requirements-template.txt still describe the OpenSSL
+      1.0.2u stack and the urllib3 pin as the default.
 - [ ] Size against the old builder not measured yet.
+- [ ] Second output: no freezing. A .deb that installs the PBS interpreter plus a venv
+      under `/opt/<app>` with a wrapper in `/usr/local/bin`. Removes hidden-import
+      and data-file bundling, no per-start unpack to `/tmp` (noexec `/tmp` breaks
+      onefile), and the interpreter can be inspected on the host. Larger package, not a
+      single scp-able file. Same builder image; extend `package-debs.sh`.
 - [ ] Run the result on a real Debian 8 host before trusting it. Containers share
       the Docker host kernel, so the old-kernel path is untested.
 - [ ] If it holds: retire `modern-stack` and the urllib3 < 2.0 pin. Keep the old

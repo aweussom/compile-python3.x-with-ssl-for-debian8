@@ -5,7 +5,7 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${script_dir}"
 
 # Allow overriding the builder image to match scripts/build-binaries.sh defaults.
-image_name="${IMAGE_NAME:-pyinstaller-jessie}"
+image_name="${IMAGE_NAME:-pyinstaller-jessie-pbs}"
 
 echo "[+] Building hello binary..."
 ./scripts/build-binaries.sh --entry hello.py --name hello
