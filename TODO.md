@@ -13,10 +13,18 @@ technotes 20260901]. That makes the OpenSSL 1.0.2u + Python 3.8 compile steps re
 It ships an interpreter, not a frozen app, so PyInstaller, the ldd audit and the .deb
 step stay.
 
-- [ ] Branch `pbs-builder`: Jessie builder that unpacks a PBS tarball (sha256-checked)
-      instead of compiling OpenSSL/Python. Test `hello.py` + a `requests` HTTPS call.
-- [ ] Confirm PyInstaller works with PBS's libpython (needs a shared lib).
-- [ ] Run the result on a real Debian 8 host before trusting it.
+- [x] Branch `pbs-builder`: `docker/Dockerfile.pbs`, PBS 20261201 / CPython 3.13.18
+      (`install_only_stripped`), PyInstaller 6.22.3. [OBSERVED 2026-12-02]:
+      OpenSSL 3.5.10, `libpython3.13.so.1.0` is shared, pip over TLS works inside
+      Jessie, onefile `hello` and a `requests` HTTPS script (urllib3 2.8.0) build,
+      pass ldd, and run on clean `debian:jessie` and `ubuntu:24.04` containers with
+      no Python installed. Sizes: hello 12.4 MB, requests app 15.4 MB. With the
+      unstripped tarball they were 38.8 / 41.8 MB.
+- [ ] Wire it into `scripts/build-binaries.sh` (still hardcodes Dockerfile.debian8),
+      `smoke-test.sh`, `example.spec` (drop 5.x-only args), and the requirements template.
+- [ ] Size against the old builder not measured yet.
+- [ ] Run the result on a real Debian 8 host before trusting it. Containers share
+      the Docker host kernel, so the old-kernel path is untested.
 - [ ] If it holds: retire `modern-stack` and the urllib3 < 2.0 pin. Keep the old
       Dockerfile only as fallback for hosts below glibc 2.17 or sites that refuse
       third-party-built interpreters.
